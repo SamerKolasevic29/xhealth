@@ -11,6 +11,7 @@
         # -- CPU model
         # -- Number of cores
         # -- Total RAM
+	# -- Total Disk
         # -- Architecture
 
 # Hostname (/proc/sys/kernel/hostname) 
@@ -46,5 +47,10 @@ RAM_MB=$((RAM_KB / 1024))
 # Total RAM in GB
 RAM_GB=$((RAM_MB / 1024))
 
+# Total Disk (physical memory, reading blocks)
+TOTAL_DISK_BYTES=$(find /sys/block -maxdepth 1 \( -name 'nvme*' -o -name 'sd*' \) -exec cat {}/size \; \
+	 | awk '{s+=$1} END {print s*512}')
+
 # Acrhitecture
 ARCH=$(uname -m)
+
