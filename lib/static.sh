@@ -43,6 +43,16 @@ static_collect() {
         esac
     done < /proc/cpuinfo
 
+    # ARM64 fallback: accept one lscpu fork on the rare static path if model name is missing
+    if [[ -z $CPU_MODEL ]] && command -v lscpu >/dev/null 2>&1; then
+        while IFS=: read -r key val; do
+            if [[ $key == "Model name" ]]; then
+                CPU_MODEL=${val#"${val%%[![:space:]]*}"}
+                break
+            fi
+        done < <(LC_ALL=C lscpu)
+    fi
+
     # total RAM (kB) from /proc/meminfo
     local _
     while read -r key val _; do
