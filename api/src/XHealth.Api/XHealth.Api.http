@@ -1,0 +1,6 @@
+@XHealth.Api_HostAddress = http://localhost:5186
+
+GET {{XHealth.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

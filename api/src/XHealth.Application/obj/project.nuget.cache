@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "dgSpecHash": "iZ7Bwo5y2Lc=",
+  "success": true,
+  "projectFilePath": "/home/SAMER/Projects/githab/xhealth/api/src/XHealth.Application/XHealth.Application.csproj",
+  "expectedPackageFiles": [
+    "/home/SAMER/.nuget/packages/microsoft.extensions.dependencyinjection.abstractions/11.0.1/microsoft.extensions.dependencyinjection.abstractions.11.0.1.nupkg.sha512",
+    "/home/SAMER/.nuget/packages/microsoft.extensions.logging.abstractions/11.0.1/microsoft.extensions.logging.abstractions.11.0.1.nupkg.sha512",
+    "/home/SAMER/.nuget/packages/microsoft.extensions.options/11.0.1/microsoft.extensions.options.11.0.1.nupkg.sha512",
+    "/home/SAMER/.nuget/packages/microsoft.extensions.primitives/11.0.1/microsoft.extensions.primitives.11.0.1.nupkg.sha512",
+    "/home/SAMER/.nuget/packages/system.diagnostics.diagnosticsource/11.0.1/system.diagnostics.diagnosticsource.11.0.1.nupkg.sha512"
+  ],
+  "logs": []
+}

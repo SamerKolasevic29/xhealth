@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/XHealth.Api/XHealth.Api.csproj" />
+    <Project Path="src/XHealth.Application/XHealth.Application.csproj" />
+    <Project Path="src/XHealth.Domain/XHealth.Domain.csproj" />
+    <Project Path="src/XHealth.Infrastructure/XHealth.Infrastructure.csproj" />
+  </Folder>
+</Solution>
