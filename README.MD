@@ -2,5 +2,5 @@
 
 --
 
-## STATUS: creating extraction scripts
+## STATUS: adding DB files
 
