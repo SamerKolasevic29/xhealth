@@ -1,7 +1,6 @@
 # xhealth: Architecture
 
-> Status: **draft v0.1**. Shell layer is specified in detail. API, database and frontend are placeholders to be filled in.
-> Items marked **[DECISION]** are open. Items marked **[DRAFT]** are proposals, not agreed.
+> Status: **draft v0.2**. Bash layer is specified in detail with all open decisions resolved. API, database and frontend remain in draft status to be detailed next.
 
 ---
 
@@ -15,13 +14,13 @@
 
 | Term | Meaning |
 |---|---|
-| **Static params** | Slow-changing host facts: hostname, distro, kernel, CPU model, core count, total RAM, architecture. (Replaces "one-time", which is inaccurate: the kernel changes after updates, hostnames can change, RAM can be resized on VMs.) |
-| **Dynamic params** | Values sampled every tick: CPU %, RAM usage, disk usage per mount, top processes. (Replaces "multi-time".) |
+| **Static params** | Slow-changing host facts: hostname, distro, kernel, CPU model, core count, total RAM, architecture, and host alert thresholds. |
+| **Dynamic params** | Values sampled every tick: aggregate CPU %, RAM usage, disk usage per mount, top processes. |
 | **Tick** | One run of `agent.sh`, triggered by the systemd timer. |
 | **Sample** | The set of dynamic values collected in one tick. |
-| **Heartbeat** | A tick that also re-sends static params. |
+| **Heartbeat** | A tick that also re-sends static params (and synced `.env` thresholds). |
 
-Static params are sent on agent start/boot and then on a slow heartbeat (e.g. every 10-60 min), not on every tick.
+Static params are sent on agent start/boot, on CLI threshold changes, and then on a slow heartbeat (e.g. every 10–60 min), not on every tick.
 
 ## 3. High-level architecture
 
@@ -31,12 +30,12 @@ Static params are sent on agent start/boot and then on a slow heartbeat (e.g. ev
 │ systemd timer (every N sec)  │                  │  ASP.NET API  ──►  PostgreSQL │
 │        │                     │   HTTPS + JSON   │     │                         │
 │        ▼                     │ ───────────────► │     ├─ alert evaluation       │
-│ agent.sh ──► lib/*.sh        │   (API key)      │     └─ REST / (SignalR)       │
-│        │                     │                  │             │                 │
-│   spool (if API down)        │                  │             ▼                 │
-│                              │                  │        Frontend dashboard     │
-│ xhealth CLI (control.sh)     │                  └───────────────────────────────┘
-└──────────────────────────────┘
+│ agent.sh ──► lib/*.sh        │   (API key)      │     │   (env thresholds)      │
+│        │                     │                  │     └─ REST + SignalR (WS)    │
+│   spool (if API down)        │                  │             │                 │
+│                              │                  │             ▼                 │
+│ xhealth CLI (control.sh)     │                  │        Frontend dashboard     │
+└──────────────────────────────┘                  └───────────────────────────────┘
 ```
 
 The agent host and the server stack can be the same machine or different ones. The agent only needs the API URL and an API key.
@@ -54,10 +53,10 @@ The agent host and the server stack can be the same machine or different ones. T
 └── lib/
     ├── common.sh         # config loading, JSON helpers, logging
     ├── static.sh         # hostname, distro, kernel, CPU model, cores, RAM total, arch
-    ├── cpu.sh
-    ├── ram.sh
-    ├── disk.sh
-    └── procs.sh
+    ├── cpu.sh            # aggregate CPU %
+    ├── ram.sh            # RAM total, used, available, %
+    ├── disk.sh           # mounted filesystem usage (deduplicated)
+    └── procs.sh          # top-N processes by CPU and RAM via ps
 
 /usr/local/bin/xhealth  →  /opt/xhealth/control.sh      (symlink)
 /etc/xhealth/xhealth.env                                 (config, mode 0640)
@@ -82,7 +81,7 @@ Uninstall is `xhealth remove` (section 4.4), not a separate script.
 
 ### 4.3 Docker / Postgres layout
 
-**Recommendation:** separate containers in one `docker-compose.yml`: `api` and `postgres`, with a named volume for Postgres data. Not the same container (one process per container, independent upgrades, simpler backups).
+Separate containers in one `docker-compose.yml`: `api` and `postgres`, with a named volume for Postgres data (one process per container, independent upgrades, simpler backups).
 
 ```yaml
 services:
@@ -109,33 +108,31 @@ volumes:
 
 ### 4.4 control.sh: the `xhealth` CLI
 
-**[DRAFT]** Subcommands instead of mixed flags. Mapping from the original notes:
+Subcommands instead of mixed flags:
 
-| Original | Proposed | Notes |
+| Command | Behavior | Notes |
 |---|---|---|
-| `xhealth start` | `xhealth start` | `systemctl enable --now xhealth-agent.timer`. Needs sudo. |
-| `xhealth stop` | `xhealth stop` | Stops and disables the timer. Needs sudo. |
-| `xhealth remove` | `xhealth remove` | Stops, removes units, symlink, `/opt/xhealth`. Asks before deleting `/etc/xhealth` and `/var/lib/xhealth` (config/data). Needs sudo. |
-| `--cpu-alert N` | `xhealth config set cpu-alert N` | Validates 1-100, writes to env file. |
-| `--ram-alert N` | `xhealth config set ram-alert N` | |
-| `--disk-alert N` | `xhealth config set disk-alert N` | Applies per mount point (see 5.3). |
-| `--p N` | `xhealth config set top-n N` | Number of top processes in payload. |
-| (interval) | `xhealth config set interval SECONDS` | Needs a systemd timer drop-in rewrite + `daemon-reload`. |
-| `-t` | `xhealth config check` | Validates env file (URL reachable, numbers in range, key present). |
-| `-show` | `xhealth show` | Live view, see below. |
-| | `xhealth status` | Timer state, last tick time, last send result, spool size. |
-| | `xhealth once` | Run one tick now and print the JSON (debug). |
+| `xhealth start` | `systemctl enable --now xhealth-agent.timer` | Needs sudo. |
+| `xhealth stop` | Stops and disables the timer. | Needs sudo. |
+| `xhealth remove` | Stops, removes units, symlink, `/opt/xhealth`. Asks before deleting `/etc/xhealth` and `/var/lib/xhealth`. | Needs sudo. |
+| `xhealth config set cpu-alert N` | Validates 1–100, writes `XHEALTH_CPU_ALERT` to `.env`, marks heartbeat dirty so API receives updated threshold. | Needs sudo. |
+| `xhealth config set ram-alert N` | Validates 1–100, writes `XHEALTH_RAM_ALERT` to `.env`, marks heartbeat dirty. | Needs sudo. |
+| `xhealth config set disk-alert N` | Validates 1–100, writes `XHEALTH_DISK_ALERT` to `.env`, marks heartbeat dirty. | Needs sudo. |
+| `xhealth config set top-n N` | Number of top processes in payload (`XHEALTH_TOP_N`). | Needs sudo. |
+| `xhealth config set interval SECONDS` | Updates `XHEALTH_INTERVAL`, rewrites systemd timer drop-in + `daemon-reload`. | Needs sudo. |
+| `xhealth config check` | Validates `.env` file (URL reachable, numbers in range, key present). | |
+| `xhealth show` | Live htop-style terminal view reusing `lib/*.sh` and local `.env` thresholds for colouring. | Works unprivileged. |
+| `xhealth status` | Timer state, last tick time, last send result, spool size. | Works unprivileged. |
+| `xhealth once` | Run one tick now and print the JSON (debug). | Works unprivileged. |
 
-`xhealth show`: a small htop-style loop. Hide cursor, redraw with ANSI escapes, `read -rsn1 -t REFRESH key` as both the refresh timer and the keypress listener (no `sleep` fork), exit on `q`, restore the terminal with a `trap ... EXIT`. It reuses the same `lib/*.sh` functions as the agent.
-
-`xhealth config *`, `start`, `stop`, `remove` need root because they touch `/etc` and systemd. `show`, `status`, `once` should work unprivileged where possible.
+`xhealth show`: hide cursor, redraw with ANSI escapes, `read -rsn1 -t REFRESH key` as both the refresh timer and keypress listener (no `sleep` fork), exit on `q`, restore terminal with `trap ... EXIT`.
 
 ### 4.5 Config: `/etc/xhealth/xhealth.env`
 
-Plain `KEY=value` file, loaded by systemd (`EnvironmentFile=`) and sourced by `control.sh`.
+Plain `KEY=value` file, loaded by systemd (`EnvironmentFile=`) and sourced by `control.sh`. Managed via `xhealth config set ...`. Thresholds are stored here, used locally by `xhealth show`, and synced to the API on start/heartbeat so the API evaluates alerts against the host's configured values.
 
 ```
-XHEALTH_API_URL=https://example.host/api/v1
+XHEALTH_API_URL=[https://example.host/api/v1](https://example.host/api/v1)
 XHEALTH_API_KEY=...
 XHEALTH_INTERVAL=30
 XHEALTH_HEARTBEAT=1800
@@ -145,13 +142,13 @@ XHEALTH_RAM_ALERT=90
 XHEALTH_DISK_ALERT=90
 ```
 
-Never `source` the file blindly if it may be writable by non-root users. Keep it `root:xhealth 0640`.
+Keep permissions strictly `root:xhealth 0640`.
 
 ### 4.6 agent.sh flow
 
 ```
 load config
-if heartbeat due or first run:  collect static
+if heartbeat due or first run or config changed:  collect static (+ thresholds)
 collect dynamic: cpu, ram, disk, procs
 build JSON (printf, no jq)
 POST to API (one curl)
@@ -160,55 +157,47 @@ POST to API (one curl)
 exit
 ```
 
-`curl` is the one unavoidable fork per tick. Using `/dev/tcp` would avoid it but has no TLS, so it is not recommended.
+`curl` is the one unavoidable network fork per tick.
 
 ---
 
 ## 5. Metric collection
 
-### 5.1 Fork-minimal rules (the learning goal)
+### 5.1 Fork-minimal rules
 
 | Instead of | Use |
 |---|---|
 | `X=$(cat file)` | `read -r X < file` |
-| `read a b <<< $(awk ...)` | `read -r _ a b ... < /proc/...` (the `$(...)` forks a subshell **and** `awk` execs) |
-| `awk`/`bc` for percentages | integer math `$(( ))` with scaling (e.g. hundredths of a percent) |
+| `read a b <<< $(awk ...)` | `read -r _ a b ... < /proc/...` |
+| `awk`/`bc` for percentages | integer math `$(( ))` with scaling (hundredths of a percent) |
 | `X=$(printf ...)` | `printf -v X ...` |
 | `grep -c ^processor` | `while read` + `case` loop |
 | `date +%s` | `$EPOCHSECONDS` / `$EPOCHREALTIME` (Bash 5) or `printf '%(%s)T'` (4.2+) |
-| `uname -m` | `$HOSTTYPE` (caveat: reports the Bash build arch, which can differ from the kernel on 32-bit userland over a 64-bit kernel) |
-| `sleep 1` | not needed if you keep the previous sample in a state file (see 5.2.2) |
-| `a \| b` pipelines | redirection `< file`, `mapfile`, here-strings |
+| `uname -m` | `$HOSTTYPE` |
+| `sleep 1` | previous sample in `/run/xhealth/cpu.prev` (see 5.3.2) |
+| `a \| b` pipelines | redirection `< file`, process substitution `< <(...)`, `mapfile`, here-strings |
 | `head -n N` | `mapfile -n N` |
 
-Notes:
-- `$(...)`, `<(...)` and every pipeline stage fork. A `while read` loop reading a file with `< file` does **not** (the loop runs in the current shell). `cmd | while read` runs the loop in a subshell, so variables set inside are lost, which is a common bug.
-- `read` is a builtin; `echo`, `printf`, `test`/`[[ ]]`, `mapfile`, `source` too. `sleep`, `cat`, `awk`, `df`, `ps`, `curl` are **not**.
-- Measure, do not guess:
-  ```bash
-  strace -f -c -e trace=execve,clone,clone3,fork,vfork bash agent.sh
-  ```
-  Track forks per tick as a number you try to reduce. `time` and `EPOCHREALTIME` deltas for wall time.
-- Run `shellcheck` on everything.
+Verification & linting:
+```bash
+strace -f -c -e trace=execve,clone,clone3,fork,vfork bash agent.sh
+shellcheck agent.sh control.sh lib/*.sh
+```
 
 ### 5.2 Static params (`lib/static.sh`)
-
-Reference implementation (no external commands except none; all builtins):
 
 ```bash
 static_collect() {
     local key val
 
-    read -r HOST   < /proc/sys/kernel/hostname      # not $HOSTNAME: that is a Bash special variable
+    read -r HOST   < /proc/sys/kernel/hostname
     read -r KERNEL < /proc/sys/kernel/osrelease
-    read -r MACHINE_ID < /etc/machine-id            # stable host identity for the API
+    read -r MACHINE_ID < /etc/machine-id
 
-    # distro: source directly in this shell (no $(...) subshell)
     local PRETTY_NAME
     . /etc/os-release 2>/dev/null || . /usr/lib/os-release
     DISTRO=${PRETTY_NAME:-unknown}
 
-    # cores + CPU model in one pass over /proc/cpuinfo
     CORES=0; CPU_MODEL=
     while IFS=: read -r key val; do
         case $key in
@@ -218,8 +207,17 @@ static_collect() {
         esac
     done < /proc/cpuinfo
 
-    # total RAM (kB) from /proc/meminfo
-    local _ 
+    # ARM64 fallback: accept one lscpu fork on the rare static path if /proc/cpuinfo lacks a model name
+    if [[ -z $CPU_MODEL ]] && command -v lscpu >/dev/null 2>&1; then
+        while IFS=: read -r key val; do
+            if [[ $key == "Model name" ]]; then
+                CPU_MODEL=${val#"${val%%[![:space:]]*}"}
+                break
+            fi
+        done < <(LC_ALL=C lscpu)
+    fi
+
+    local _
     while read -r key val _; do
         [[ $key == MemTotal: ]] && { RAM_TOTAL_KB=$val; break; }
     done < /proc/meminfo
@@ -229,25 +227,11 @@ static_collect() {
 }
 ```
 
-CPU model per architecture (`/proc/cpuinfo` is not uniform):
-
-| Arch | Fields |
-|---|---|
-| x86 / x86_64 | `model name` |
-| ARM / Raspberry Pi | `Model`, `Hardware`, `Processor` |
-| ARM64 | often only `CPU implementer` / `CPU part` (no readable name); `lscpu` gives a better string |
-| PowerPC | `cpu`, `clock` |
-| s390 | `vendor_id` |
-
-**[DECISION]** For ARM64 where no name is present: accept one `lscpu` fork, but only on the static (rare) path, never on the dynamic tick.
-
-Integer division loses precision (7.6 GB → 7). Either report MB, or use the scaled `printf -v` form above.
-
 ### 5.3 Dynamic params
 
 #### 5.3.1 RAM (`lib/ram.sh`)
 
-Parse by **key name**, not line number (`NR==3` is MemAvailable on current kernels, but relying on line position is fragile). Use `MemAvailable`, not `MemFree`; MemFree ignores reclaimable cache and overstates usage.
+Parse by key name using `MemAvailable` (not `MemFree`). Zero forks.
 
 ```bash
 ram_collect() {
@@ -255,7 +239,7 @@ ram_collect() {
     while read -r key val _; do
         case $key in
             MemTotal:)     total=$val ;;
-            MemAvailable:) avail=$val; break ;;   # comes after MemTotal in the file
+            MemAvailable:) avail=$val; break ;;
         esac
     done < /proc/meminfo
 
@@ -268,20 +252,9 @@ ram_collect() {
 }
 ```
 
-Zero forks. Swap (`SwapTotal`/`SwapFree`) is a natural extension: drop the `break` and add two cases.
-
 #### 5.3.2 CPU % (`lib/cpu.sh`)
 
-CPU% cannot come from a single read; it is a **delta** of the cumulative counters in the first line of `/proc/stat`:
-
-`user nice system idle iowait irq softirq steal guest guest_nice`
-
-- **idle** = `idle + iowait`
-- **total** = `user + nice + system + idle + iowait + irq + softirq + steal`
-- `guest` and `guest_nice` are **already included** in `user` / `nice`, so they must **not** be added again.
-- `CPU% = (Δtotal - Δidle) / Δtotal × 100`
-
-Instead of `sleep 1` between two reads inside a single run (blocks the tick, and `sleep` is a fork), store the previous sample in `/run/xhealth/cpu.prev` and diff against it on the next tick. The measurement window is then exactly the tick interval, and the tick returns immediately.
+**Scope (v1):** Aggregate system-wide CPU% only (first `cpu` line of `/proc/stat`). Per-core (`cpuN`) metrics are deferred to a future version.
 
 ```bash
 cpu_collect() {
@@ -304,54 +277,30 @@ cpu_collect() {
 }
 ```
 
-Guards: division by zero (`dt == 0`), first run (no baseline), counter reset after reboot (`dt < 0`). Per-core usage is possible by reading the `cpuN` lines the same way; **[DECISION]** whether the dashboard needs it.
-
 #### 5.3.3 Disk (`lib/disk.sh`)
 
-There is no procfs file with filesystem usage; it requires `statvfs`. So **one** `df` fork per tick is the budget. Do not call `df`/`stat -f` per mount point.
-
-```bash
-df -PT -x tmpfs -x devtmpfs -x squashfs -x overlay -x efivarfs
-```
-`-P` gives stable POSIX output. Columns: `Filesystem Type 1K-blocks Used Available Use% Mounted-on`. Parse with `read -r fs type blocks used avail cap mnt` so the last variable captures a mount point containing spaces.
-
-Decisions:
-- **Alert per mount point**, not only `/`. A full `/var` or `/home` on its own partition is just as critical.
-- **Deduplicate by filesystem device** (`declare -A seen`). Bind mounts, btrfs subvolumes and Docker mounts show the same device many times and create alert noise.
-- **LVM is already visible for free**: `df` reports `/dev/mapper/vg-lv` for a mounted LV, so usage per LV needs no LVM tooling. `lvs`/`vgs` are only needed for **unallocated VG free space** and **thin-pool data/metadata %**, and they require root. Treat as an optional module; **[DECISION]** whether to include it in v1.
-- `lsblk -J` (partition / LVM topology) is for the dashboard's structure view, collected on the static/heartbeat path, not every tick.
-- Caveats: btrfs/ZFS `df` numbers are misleading (shared pools, snapshots); thin-provisioned LVs can show free space that the pool cannot actually back. Exclude or special-case them.
-- Also watch **inodes** (`df -i`): a disk can be "full" at 20% usage. **[DRAFT]** add later.
-
-Payload per mount: `{ "mount", "device", "fstype", "total_kb", "used_kb", "pct" }`.
+- **Budget:** One `df -PT` fork per tick (`LC_ALL=C df -PT -x tmpfs -x devtmpfs -x squashfs -x overlay -x efivarfs`).
+- **Deduplication:** Deduplicate by filesystem device (`declare -A seen`) so bind mounts, btrfs subvolumes, and Docker mounts do not produce duplicate entries or alert noise.
+- **LVM:** Mounted logical volumes (`/dev/mapper/vg-lv`) are already reported by `df` without root privileges. Dedicated `lvs`/`vgs` polling (for unallocated VG space or thin-pool metadata) is excluded from v1 to keep the agent unprivileged and fork-minimal.
+- **Payload per mount:** `{ "mount", "device", "fstype", "total_kb", "used_kb", "pct" }`.
 
 #### 5.3.4 Processes (`lib/procs.sh`)
 
-Top-N by CPU and top-N by RAM, as separate lists. One `ps` call per list (or one call sorted twice is not possible, so two calls; **[DECISION]** or one call and sort in Bash).
-
-```bash
-# comm LAST so it can contain spaces; trailing "=" suppresses the header
-mapfile -t -n "$XHEALTH_TOP_N" TOP_CPU < <(ps -eo pid=,pcpu=,pmem=,rss=,comm= --sort=-pcpu)
-mapfile -t -n "$XHEALTH_TOP_N" TOP_MEM < <(ps -eo pid=,pcpu=,pmem=,rss=,comm= --sort=-rss)
-```
-
-Caveats:
-- `ps` `%CPU` is **average over the process lifetime**, not current usage. A process that was busy yesterday and idle now still ranks high.
-- Accurate current CPU per process needs a delta of `utime + stime` (fields 14 and 15 of `/proc/<pid>/stat`) between ticks. It is doable in pure Bash but costs one file read per PID per tick (hundreds of PIDs), and `/proc/<pid>/stat` parsing is tricky because `comm` is in parentheses and may contain spaces. In Bash that loop is usually **slower** than a single `ps` fork. **[DECISION]** start with `ps`; benchmark the `/proc` approach as a later experiment (good learning exercise).
-- `comm` is truncated to 15 chars; use `cmdline` only if a full command is needed (privacy: command lines can contain secrets).
+- **Approach (v1):** Extract top-N processes via `ps` (two targeted calls with `--sort=-pcpu` and `--sort=-rss`, bounded with `mapfile -t -n "$XHEALTH_TOP_N"`).
+- `comm` is placed last so process names containing spaces are preserved intact; `LC_ALL=C` ensures dot-formatted decimal floats regardless of host locale.
+- Pure-Bash `/proc/<pid>/stat` delta tracking is deferred as a future experiment.
 
 ### 5.4 JSON building
 
-No `jq` (a dependency and a fork). Build with `printf`. Process names and mount points are untrusted strings, so escape them:
+No `jq`. Build with `printf` and escape untrusted strings (mount points, device names, process names):
 
 ```bash
 json_escape() {   # sets REPLY
     local s=$1
-    s=${s//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\t'/\\t}; s=${s//$'\n'/\\n}
+    s=${s//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\t'/\\t}; s=${s//$'\n'/\\n}; s=${s//$'\r'/\\r}
     REPLY=$s
 }
 ```
-Control characters beyond these are rare; strip any remaining ones.
 
 ### 5.5 Payload (example)
 
@@ -362,8 +311,14 @@ Control characters beyond these are rare; strip any remaining ones.
   "ts": 1761000000,
   "agent_version": "0.1.0",
   "static": {
-    "hostname": "srv01", "distro": "Ubuntu 24.04 LTS", "kernel": "6.8.0-45-generic",
-    "cpu_model": "Intel(R) Xeon(R) …", "cores": 8, "ram_total_mb": 15980, "arch": "x86_64"
+    "hostname": "srv01",
+    "distro": "Ubuntu 24.04 LTS",
+    "kernel": "6.8.0-45-generic",
+    "cpu_model": "Intel(R) Xeon(R) …",
+    "cores": 8,
+    "ram_total_mb": 15980,
+    "arch": "x86_64",
+    "thresholds": { "cpu": 85, "ram": 90, "disk": 90 }
   },
   "cpu":  { "pct": 12.34 },
   "ram":  { "total_mb": 15980, "used_mb": 4210, "avail_mb": 11770, "pct": 26.35 },
@@ -375,95 +330,59 @@ Control characters beyond these are rare; strip any remaining ones.
 }
 ```
 
-`static` is present only on boot/heartbeat ticks. `ts` is the agent's timestamp; the API should also record receive time (clock skew on hosts happens).
+`static` (including `thresholds` synced from `/etc/xhealth/xhealth.env`) is present on boot/heartbeat ticks and whenever `xhealth config set` updates a threshold.
 
 ---
 
-## 6. Alerting
+## 6. Alerting (API-side)
 
-**[DECISION]** Where thresholds are evaluated. **Recommendation: in the API.**
+Alert evaluation runs **exclusively in the ASP.NET API**, keeping the Bash agent a stateless, fork-minimal collector:
 
-| | Agent evaluates | API evaluates (recommended) |
-|---|---|---|
-| History / audit | none | full |
-| Dedup, hysteresis, cooldown | hard in Bash | easy |
-| Threshold change | per host, via CLI | per host, via UI |
-| Works if API is down | partially (local only) | no, but agent spools samples and API evaluates on arrival |
-| Agent complexity | grows | stays a dumb collector |
-
-Rules the API should implement regardless:
-- **Consecutive-sample condition** (e.g. CPU > 85% for 3 samples), otherwise every spike alerts.
-- **Hysteresis / recovery** (alert at 85, clear at 80) and **cooldown** to avoid flapping.
-- **Host-down alert** (no heartbeat for N intervals), which an agent-side design cannot do at all.
-- Notification channels (email, webhook, Telegram, ...) **[DECISION]**.
-
-The thresholds in `xhealth.env` are then either (a) pushed to the API on heartbeat as that host's config, or (b) used only for local `xhealth show` colouring, with the API owning the authoritative values. **[DECISION]**
+- **Threshold source:** Configured per host in `/etc/xhealth/xhealth.env` via `xhealth config set <cpu|ram|disk>-alert N` and synced to the API on start/heartbeat (with optional UI override in the API later).
+- **Evaluation rules:**
+  - **Consecutive-sample condition** (e.g. CPU > threshold for 3 consecutive samples) to ignore transient spikes.
+  - **Hysteresis & cooldown** (e.g. trigger at 85%, resolve at 80%) to prevent alert flapping.
+  - **Host-down detection** when no sample/heartbeat arrives within `N * interval`.
+  - **Per-mount disk evaluation** against `disk-alert` threshold.
+- **Delivery channels:** Real-time browser push via **SignalR (WebSockets)** to connected dashboard clients, plus outbound **Webhook** (and optional Email/Telegram) notifications configured on the API.
 
 ---
 
 ## 7. API (ASP.NET) **[DRAFT, to be detailed]**
 
 - ASP.NET Core Web API (.NET 8 LTS or later), EF Core + Npgsql, migrations.
-- Auth: per-host API key (hashed at rest) in an `Authorization` header; later, user login for the dashboard.
-- Endpoints (proposal):
-  - `POST /api/v1/ingest`: agent payload (accepts batches for spool flush)
+- Auth: per-host API key (hashed at rest) in `Authorization` header; user auth for dashboard.
+- Core responsibilities:
+  - Ingest samples (`POST /api/v1/ingest`, idempotent on `(host_id, ts)` for spool replays).
+  - Persist host thresholds synced from agent heartbeats and evaluate alert state on each ingest + background host-down monitor.
+  - Push live samples and alert events to the frontend via **SignalR** (`/hubs/metrics`).
+  - Dispatch external alert notifications (Webhook / Email).
+- Proposed REST endpoints:
+  - `POST /api/v1/ingest`
   - `GET  /api/v1/hosts`, `GET /api/v1/hosts/{id}`
   - `GET  /api/v1/hosts/{id}/metrics?from&to&resolution`
-  - `GET  /api/v1/alerts`, alert rules CRUD
+  - `GET  /api/v1/alerts`, alert rules & webhook settings CRUD
   - `GET  /health`
-- Idempotent ingest (host_id + ts unique) so spool replays do not duplicate.
-- Live dashboard updates: SignalR or SSE **[DECISION]**.
-- Validation + payload size limit; rate limiting per key.
 
 ## 8. Database (PostgreSQL) **[DRAFT, to be detailed]**
 
-Rough tables: `hosts`, `host_static`, `samples` (cpu/ram per tick), `disk_samples`, `process_samples`, `alert_rules`, `alerts`.
-
-- Time-series growth: 30 s ticks × many hosts = millions of rows quickly. Plan **retention** (raw 7-30 days) and **downsampling** (1 min / 5 min / 1 h rollups), and index on `(host_id, ts)`.
-- Options: native declarative partitioning by time, or the TimescaleDB extension **[DECISION]**.
-- Process samples are the biggest table; consider storing top-N only on change or at a lower frequency.
+- Runs on standard `postgres:16` (see 4.3).
+- Tables: `hosts`, `host_static` (includes synced thresholds), `samples` (aggregate CPU/RAM per tick), `disk_samples`, `process_samples`, `alert_rules`, `alerts`.
+- **Scaling & retention:** Use **native PostgreSQL declarative time-partitioning** (daily/weekly range partitions on `ts`) with composite indexes on `(host_id, ts)`. Retention policy drops expired raw partitions (e.g. after 7–30 days) and keeps downsampled rollups (`1m` / `5m` / `1h`).
 
 ## 9. Frontend **[TO BE DEFINED]**
 
-Placeholder. Candidate views: hosts overview (status, last seen, alert state), host detail (static info, CPU/RAM time-series, disks per mount, top processes), alerts list and rules, settings.
+Placeholder. Candidate views:
+- Hosts overview (online/offline status, last seen, active alerts, live updates via SignalR).
+- Host detail (static specs, aggregate CPU & RAM time-series charts, per-mount disk bars, top CPU/RAM process tables).
+- Alerts history & webhook notification settings.
 
 ---
 
-## 10. Cross-cutting concerns (gaps in the original plan)
+## 10. Cross-cutting concerns
 
-- **Security:** TLS between agent and API (reverse proxy), per-host API keys, env file permissions, agent runs as an unprivileged user, no secrets in process args (visible in `ps`).
-- **Reliability:** local spool with a size cap when the API is unreachable; timeout on `curl` (`--max-time`) so a tick can never hang past the interval; `flock` (or systemd's single-instance oneshot behavior) so ticks never overlap.
-- **Logging:** write to journald via stdout/stderr, no custom log files to rotate.
-- **Upgrades:** `install.sh` re-runnable; schema version in payload so API and agents can differ in version.
-- **Testing:** `shellcheck`, `bats` for lib functions (feed fake `/proc` files by making the proc root path a variable, e.g. `PROC=${XHEALTH_PROC:-/proc}`), a fork-count benchmark.
-- **Portability:** document supported distros; `/proc` formats are stable, but `/etc/os-release` and ARM `cpuinfo` vary. Containers/LXC: `/proc/meminfo` and `/proc/stat` show **host** values unless lxcfs is used.
-- **Time:** use UTC everywhere.
-
-## 11. Open decisions (summary)
-
-1. Alert evaluation location (API recommended).
-2. Thresholds: env-only vs synced to API.
-3. `lscpu` fallback for ARM64 CPU name.
-4. Per-core CPU in v1?
-5. LVM free-space / thin-pool module in v1?
-6. Processes: `ps` vs `/proc` delta.
-7. Live updates: SignalR vs SSE.
-8. Partitioning vs TimescaleDB.
-9. Notification channels.
-
----
-
-## Appendix A: Corrections applied to the original notes
-
-**Terminology**
-- "one-time / multi-time" → **static / dynamic**.
-- "lg" → **VG** (volume group); `/prc/stat` → `/proc/stat`.
-- "iostat" → **iowait** (`iostat` is a different tool).
-- "Acrhitecture" → Architecture; "rpsvilno", "szstemd" etc. → typos in the draft only.
-- "treshold" → **threshold**; "env fajl" → env file.
-- "json" as storage: the agent sends JSON to the API (and optionally spools it); the database is PostgreSQL.
-
-**Script issues**
-- `agent.sh`: leftover `echo $DISTRO` debug; unquoted variables; `$HOSTNAME`-style names collide with Bash special variables; `source /etc/os-release` inside `$(...)` forks a subshell; integer GB division loses precision.
-- `ram.sh`: `NR==1` / `NR==3` line-number parsing is fragile (parse by key); `read ... <<< $(awk ...)` is two process launches; the second `awk` for the percentage is replaceable by scaled integer math; "Available" was labelled as "free" in the awk variable (`-v free=$AVAILABLE`), which is misleading since MemFree ≠ MemAvailable; unquoted variables.
-- `cpu.sh`: the header comment says TOTAL excludes idle values, but the code (correctly) includes them, so fix the comment; `guest`/`guest_nice` are correctly excluded (already counted in user/nice); `read ... <<< $(awk ...)` replaced by a direct `read < /proc/stat`; `sleep 1` replaced by a state-file delta; no guard for `DELTA_TOTAL == 0`; final `awk` replaced by integer math.
+- **Security:** TLS between agent and API (reverse proxy), per-host API keys, `/etc/xhealth/xhealth.env` mode `0640` (`root:xhealth`), unprivileged `xhealth` service user, no secrets in CLI args.
+- **Reliability:** Local disk spool with size cap when API is unreachable; `--max-time` on `curl` so a tick never hangs past its interval; systemd single-instance `oneshot` preventing overlapping runs.
+- **Logging:** journald via stdout/stderr (no custom log rotation needed).
+- **Testing:** `shellcheck` on all scripts, `bats` unit tests with mock `/proc` paths (`PROC=${XHEALTH_PROC:-/proc}`), and `strace` fork-count checks.
+- **Time:** UTC everywhere.

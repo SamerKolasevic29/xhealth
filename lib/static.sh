@@ -21,7 +21,7 @@ static_collect() {
 
     read -r HOST < /proc/sys/kernel/hostname
     read -r KERNEL < /proc/sys/kernel/osrelease
-    read -r MACHINE_id < /etc/machine-id
+    read -r MACHINE_ID < /etc/machine-id
 
     local PRETTY_NAME
     . /etc/os-release 2>/dev/null || . /usr/lib/os-release
@@ -58,7 +58,9 @@ static_collect() {
     while read -r key val _; do
         [[ $key == MemTotal: ]] && { RAM_TOTAL_KB=$val; break; }
     done < /proc/meminfo
-    prinf -v RAM_TOTAL_GB '%d.%02d' $((RAM_TOTAL_KB / 1048576)) $(( (RAM_TOTAL_KB % 1048576) * 100 / 1048576))
+
+    RAM_TOTAL_MB=$((RAM_TOTAL_KB / 1024))
+    printf -v RAM_TOTAL_GB '%d.%02d' $((RAM_TOTAL_KB / 1048576)) $(( (RAM_TOTAL_KB % 1048576) * 100 / 1048576))
     ARCH=$HOSTTYPE
 
 }
