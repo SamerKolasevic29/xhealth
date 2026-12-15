@@ -1,0 +1,12 @@
+/home/SAMER/Projects/githab/xhealth/api/src/XHealth.Domain/bin/Debug/net10.0/XHealth.Domain.deps.json
+/home/SAMER/Projects/githab/xhealth/api/src/XHealth.Domain/bin/Debug/net10.0/XHealth.Domain.dll
+/home/SAMER/Projects/githab/xhealth/api/src/XHealth.Domain/bin/Debug/net10.0/XHealth.Domain.pdb
+/home/SAMER/Projects/githab/xhealth/api/src/XHealth.Domain/obj/Debug/net10.0/XHealth.Domain.GeneratedMSBuildEditorConfig.editorconfig
+/home/SAMER/Projects/githab/xhealth/api/src/XHealth.Domain/obj/Debug/net10.0/XHealth.Domain.AssemblyInfoInputs.cache
+/home/SAMER/Projects/githab/xhealth/api/src/XHealth.Domain/obj/Debug/net10.0/XHealth.Domain.AssemblyInfo.cs
+/home/SAMER/Projects/githab/xhealth/api/src/XHealth.Domain/obj/Debug/net10.0/XHealth.Domain.csproj.CoreCompileInputs.cache
+/home/SAMER/Projects/githab/xhealth/api/src/XHealth.Domain/obj/Debug/net10.0/XHealth.Domain.sourcelink.json
+/home/SAMER/Projects/githab/xhealth/api/src/XHealth.Domain/obj/Debug/net10.0/XHealth.Domain.dll
+/home/SAMER/Projects/githab/xhealth/api/src/XHealth.Domain/obj/Debug/net10.0/refint/XHealth.Domain.dll
+/home/SAMER/Projects/githab/xhealth/api/src/XHealth.Domain/obj/Debug/net10.0/XHealth.Domain.pdb
+/home/SAMER/Projects/githab/xhealth/api/src/XHealth.Domain/obj/Debug/net10.0/ref/XHealth.Domain.dll

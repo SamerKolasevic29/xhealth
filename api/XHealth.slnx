@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/XHealth.Api/XHealth.Api.csproj" />
+    <Project Path="src/XHealth.Application/XHealth.Application.csproj" />
+    <Project Path="src/XHealth.Domain/XHealth.Domain.csproj" />
+    <Project Path="src/XHealth.Infrastructure/XHealth.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/XHealth.Application.Tests/XHealth.Application.Tests.csproj" />
+    <Project Path="tests/XHealth.Api.Tests/XHealth.Api.Tests.csproj" />
+    <Project Path="tests/XHealth.Domain.Tests/XHealth.Domain.Tests.csproj" />
+    <Project Path="tests/XHealth.Infrastructure.Tests/XHealth.Infrastructure.Tests.csproj" />
+  </Folder>
+</Solution>
