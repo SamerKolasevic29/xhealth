@@ -26,6 +26,7 @@ public static class TresholdResolver
         // priority: hostRule -> globalRule -> agentReported (.env) -> builtInDefault
         double treshold =
             hostRule?.Treshold
+            ?? globalRule?.Treshold
             ?? GetAgentReportedTreshold(metric, hostStatic)
             ?? GetBuiltInDefault(metric);
 

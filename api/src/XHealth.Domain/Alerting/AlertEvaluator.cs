@@ -1,16 +1,14 @@
-using System.ComponentModel.DataAnnotations;
 using XHealth.Domain.Aletring;
 
 namespace XHealth.Domain.Alerting;
 
 public static class AlertEvaluator
 {
-    public static (AlertState NextState, AlertTransition Transition) Evaluate(
+    public static (AlertState NextState, AlertTransition? Transition) Evaluate(
         AlertState state,
         double? value,
         DateTimeOffset ts,
-        EffectiveRule rule
-    )
+        EffectiveRule rule)
     {
         // skip the rule if not active, if theres no value (e.g first CPU tick)
         // or the sample is older/equal to last evaluated sample

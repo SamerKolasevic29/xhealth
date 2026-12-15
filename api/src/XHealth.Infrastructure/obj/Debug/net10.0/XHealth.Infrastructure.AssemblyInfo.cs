@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("XHealth.Infrastructure")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+39fd68ef5b48bad31921d4cdcaeabab8aa035b2d")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+6e417d4a89bc0d402132821fe44bae3d36714ca1")]
 [assembly: System.Reflection.AssemblyProductAttribute("XHealth.Infrastructure")]
 [assembly: System.Reflection.AssemblyTitleAttribute("XHealth.Infrastructure")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
