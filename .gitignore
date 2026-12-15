@@ -1,0 +1,31 @@
+# .NET build and test outputs
+**/bin/
+**/obj/
+**/TestResults/
+**/coverage/
+*.coverage
+*.coveragexml
+*.user
+*.suo
+*.cache
+*.nupkg
+
+# IDE metadata
+.vs/
+.idea/
+*.sln.docstates
+*.DotSettings.user
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+!.env.template
+/secrets/
+*.pem
+*.key
+
+# Runtime output
+*.log
+/logs/
+/pgdata/
