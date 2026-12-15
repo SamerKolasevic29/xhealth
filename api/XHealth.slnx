@@ -7,6 +7,8 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/XHealth.Application.Tests/XHealth.Application.Tests.csproj" />
+    <Project Path="tests/XHealth.Api.Tests/XHealth.Api.Tests.csproj" />
     <Project Path="tests/XHealth.Domain.Tests/XHealth.Domain.Tests.csproj" />
+    <Project Path="tests/XHealth.Infrastructure.Tests/XHealth.Infrastructure.Tests.csproj" />
   </Folder>
 </Solution>

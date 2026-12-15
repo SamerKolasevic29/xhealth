@@ -742,6 +742,10 @@
               "target": "Package",
               "version": "[2.1.100, )"
             },
+            "Microsoft.AspNetCore.DataProtection": {
+              "target": "Package",
+              "version": "[11.0.1, )"
+            },
             "Microsoft.AspNetCore.DataProtection.Abstractions": {
               "target": "Package",
               "version": "[11.0.1, )"
