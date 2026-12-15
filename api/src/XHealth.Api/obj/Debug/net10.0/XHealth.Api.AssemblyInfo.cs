@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("XHealth.Api")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+181d556650b1335c845ea0db54ed75f97d8bcbc5")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+39fd68ef5b48bad31921d4cdcaeabab8aa035b2d")]
 [assembly: System.Reflection.AssemblyProductAttribute("XHealth.Api")]
 [assembly: System.Reflection.AssemblyTitleAttribute("XHealth.Api")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
